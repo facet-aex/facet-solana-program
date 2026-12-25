@@ -1,0 +1,31 @@
+use anchor_lang::prelude::*;
+
+pub mod constants;
+pub mod errors;
+pub mod events;
+pub mod instructions;
+pub mod state;
+
+pub use constants::*;
+pub use errors::*;
+pub use events::*;
+pub use instructions::*;
+pub use state::*;
+
+declare_id!("GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P");
+
+#[program]
+pub mod facet_actor {
+    use super::*;
+
+    pub fn initialize_config(
+        ctx: Context<InitializeConfig>,
+        params: InitializeConfigParams,
+    ) -> Result<()> {
+        instructions::initialize_config::handle_initialize_config(ctx, params)
+    }
+
+    pub fn update_config(ctx: Context<UpdateConfig>, params: UpdateConfigParams) -> Result<()> {
+        instructions::update_config::handle_update_config(ctx, params)
+    }
+}
