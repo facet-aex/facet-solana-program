@@ -74,8 +74,16 @@ pub fn encode_registration_attestation(
     write_slice(&mut out, &mut offset, &params.commit_sha);
     write_slice(&mut out, &mut offset, &params.manifest_hash);
     write_slice(&mut out, &mut offset, &[params.pricing_flags]);
-    write_slice(&mut out, &mut offset, &params.pay_per_run_atomic.to_le_bytes());
-    write_slice(&mut out, &mut offset, &params.pay_per_result_atomic.to_le_bytes());
+    write_slice(
+        &mut out,
+        &mut offset,
+        &params.pay_per_run_atomic.to_le_bytes(),
+    );
+    write_slice(
+        &mut out,
+        &mut offset,
+        &params.pay_per_result_atomic.to_le_bytes(),
+    );
     write_slice(&mut out, &mut offset, &params.max_items_cap.to_le_bytes());
     write_slice(&mut out, &mut offset, &[params.egress_mode]);
     write_slice(&mut out, &mut offset, &params.schema_uri_hash);
@@ -205,7 +213,10 @@ pub fn verify_ed25519_instruction(
             Ok(()) => return Ok(()),
             Err(err) => {
                 let prio = error_priority(&err);
-                if best_err.as_ref().is_none_or(|(best_prio, _)| prio > *best_prio) {
+                if best_err
+                    .as_ref()
+                    .is_none_or(|(best_prio, _)| prio > *best_prio)
+                {
                     best_err = Some((prio, err));
                 }
             }

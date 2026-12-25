@@ -24,7 +24,10 @@ pub struct ProtocolConfig {
 impl ProtocolConfig {
     pub fn validate(&self) -> Result<()> {
         require!(self.admin != Pubkey::default(), FacetError::InvalidPubkey);
-        require!(self.registrar != Pubkey::default(), FacetError::InvalidPubkey);
+        require!(
+            self.registrar != Pubkey::default(),
+            FacetError::InvalidPubkey
+        );
         require!(
             self.settlement_operator != Pubkey::default(),
             FacetError::InvalidPubkey
@@ -33,8 +36,14 @@ impl ProtocolConfig {
             self.runner_signer != Pubkey::default(),
             FacetError::InvalidPubkey
         );
-        require!(self.treasury != Pubkey::default(), FacetError::InvalidPubkey);
-        require!(self.usdc_mint != Pubkey::default(), FacetError::InvalidPubkey);
+        require!(
+            self.treasury != Pubkey::default(),
+            FacetError::InvalidPubkey
+        );
+        require!(
+            self.usdc_mint != Pubkey::default(),
+            FacetError::InvalidPubkey
+        );
 
         require!(
             self.platform_fee_bps <= MAX_PLATFORM_FEE_BPS,

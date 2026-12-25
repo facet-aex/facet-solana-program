@@ -1,0 +1,15 @@
+{
+  "environment": "staging",
+  "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "cluster": "devnet",
+  "status": "pending_deploy",
+  "programId": null,
+  "configPda": null,
+  "usdcMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "deploySignature": null,
+  "idlSignature": null,
+  "initSignature": null,
+  "solscanUrl": null,
+  "configSolscanUrl": null,
+  "notes": "Template manifest. Populate via scripts/deploy-devnet.mjs --env staging and scripts/init-config.mjs --env staging."
+}

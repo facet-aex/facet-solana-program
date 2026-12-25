@@ -8,7 +8,9 @@
   "scripts": {
     "codegen": "node scripts/generate-client.mjs",
     "build:client": "npm --workspace @facet-aex/solana-program-client run build",
-    "test:surfpool": "vitest run tests/surfpool/facet-actor.surfpool.test.ts"
+    "test:surfpool": "vitest run tests/surfpool/facet-actor.surfpool.test.ts",
+    "deploy:devnet": "node scripts/deploy-devnet.mjs",
+    "init:config": "node scripts/init-config.mjs"
   },
   "devDependencies": {
     "@codama/nodes-from-anchor": "^1.5.7",

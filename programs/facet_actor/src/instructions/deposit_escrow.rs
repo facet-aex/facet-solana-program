@@ -1,5 +1,7 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token_interface::{transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked};
+use anchor_spl::token_interface::{
+    transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked,
+};
 
 use crate::constants::{ACTOR_VERSION_SEED, CONFIG_SEED, ESCROW_SEED, VAULT_SEED};
 use crate::errors::FacetError;
@@ -82,14 +84,16 @@ pub struct DepositEscrow<'info> {
     pub system_program: Program<'info, System>,
 }
 
-pub fn handle_deposit_escrow(ctx: Context<DepositEscrow>, params: DepositEscrowParams) -> Result<()> {
+pub fn handle_deposit_escrow(
+    ctx: Context<DepositEscrow>,
+    params: DepositEscrowParams,
+) -> Result<()> {
     let config = &ctx.accounts.config;
     let actor_version = &ctx.accounts.actor_version;
 
     let clock = Clock::get()?;
     require!(
-        clock.slot >= params.open_slot
-            && clock.slot - params.open_slot <= config.open_slot_window,
+        clock.slot >= params.open_slot && clock.slot - params.open_slot <= config.open_slot_window,
         FacetError::OpenSlotExpired
     );
 

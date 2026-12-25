@@ -45,10 +45,7 @@ pub mod facet_actor {
         instructions::deactivate_actor_version::handle_deactivate_actor_version(ctx, version_key)
     }
 
-    pub fn deposit_escrow(
-        ctx: Context<DepositEscrow>,
-        params: DepositEscrowParams,
-    ) -> Result<()> {
+    pub fn deposit_escrow(ctx: Context<DepositEscrow>, params: DepositEscrowParams) -> Result<()> {
         instructions::deposit_escrow::handle_deposit_escrow(ctx, params)
     }
 

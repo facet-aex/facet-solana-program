@@ -137,7 +137,10 @@ pub fn handle_settle_escrow(
 
     let clock = Clock::get()?;
     let settled_at = clock.unix_timestamp;
-    require!(settled_at < task_escrow.expires_at, FacetError::EscrowExpired);
+    require!(
+        settled_at < task_escrow.expires_at,
+        FacetError::EscrowExpired
+    );
 
     let usage_message = encode_usage_proof(&UsageProofFields {
         program_id: crate::ID,

@@ -19,6 +19,9 @@ anchor-debug = []
 custom-heap = []
 custom-panic = []
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
 [dependencies]
 anchor-lang = { version = "1.2.2", features = ["init-if-needed", "event-cpi"] }
 anchor-spl = { version = "1.2.2", features = ["token", "token_2022", "associated_token"] }
