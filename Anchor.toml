@@ -12,15 +12,9 @@ facet_actor = "GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P"
 [programs.devnet]
 facet_actor = "GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P"
 
-[registry]
-url = "https://api.apr.dev"
-
 [provider]
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"
-
-[surfpool]
-default = true
 
 [scripts]
 test = "cargo test --manifest-path tests/rust/Cargo.toml"

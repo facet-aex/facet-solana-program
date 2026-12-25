@@ -1,0 +1,29 @@
+{
+  "name": "facet-solana-program-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "clients/js"
+  ],
+  "scripts": {
+    "codegen": "node scripts/generate-client.mjs",
+    "build:client": "npm --workspace @facet-aex/solana-program-client run build",
+    "test:surfpool": "vitest run tests/surfpool/facet-actor.surfpool.test.ts"
+  },
+  "devDependencies": {
+    "@codama/nodes-from-anchor": "^1.5.7",
+    "@codama/renderers-js": "^2.9.1",
+    "@solana-program/compute-budget": "^0.20.0",
+    "@solana-program/memo": "^0.16.0",
+    "@solana-program/token": "^0.19.0",
+    "@solana/kit": "^8.7.0",
+    "@solana/kit-plugin-rpc": "^0.23.0",
+    "@solana/kit-plugin-signer": "^0.24.0",
+    "@solana/surfpool": "^1.12.0",
+    "@types/node": "^26.6.12",
+    "codama": "^1.11.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
