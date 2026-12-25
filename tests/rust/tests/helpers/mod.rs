@@ -69,6 +69,7 @@ pub const ESCROW_SEED: &[u8] = b"escrow";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const EVENT_AUTHORITY_SEED: &[u8] = b"__event_authority";
 pub const REG_ATTESTATION_DOMAIN: &[u8] = b"FACET_SOL_REG_V1";
+pub const USAGE_PROOF_DOMAIN: &[u8] = b"FACET_SOL_USAGE_V1";
 pub const COMPUTE_BUDGET_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("ComputeBudget111111111111111111111111111111");
 pub const USDC_DECIMALS: u8 = 6;
@@ -226,6 +227,144 @@ pub fn deserialize_account<T: BorshDeserialize>(data: &[u8]) -> T {
     T::deserialize(&mut slice).expect("deserialize account data")
 }
 
+#[derive(BorshSerialize, BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SettleEscrowParams {
+    pub input_hash: [u8; 32],
+    pub output_hash: [u8; 32],
+    pub item_count: u64,
+}
+
+#[derive(BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunReceiptLogged {
+    pub run_key: [u8; 32],
+    pub version_key: [u8; 32],
+    pub payer: [u8; 32],
+    pub creator_pay_to: [u8; 32],
+    pub input_hash: [u8; 32],
+    pub output_hash: [u8; 32],
+    pub item_count: u64,
+    pub actual_amount: u64,
+    pub creator_amount: u64,
+    pub platform_fee: u64,
+    pub refund_amount: u64,
+    pub refund_swept: bool,
+    pub settled_at: i64,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn encode_usage_proof(
+    prog_id: &Pubkey,
+    esc_pda: &Pubkey,
+    run_key: &[u8; 32],
+    version_key: &[u8; 32],
+    payer: &Pubkey,
+    deposited_at: i64,
+    input_hash: &[u8; 32],
+    output_hash: &[u8; 32],
+    item_count: u64,
+) -> [u8; 258] {
+    let mut out = [0u8; 258];
+    let mut offset = 0usize;
+    let mut push = |bytes: &[u8]| {
+        let end = offset + bytes.len();
+        out[offset..end].copy_from_slice(bytes);
+        offset = end;
+    };
+
+    push(USAGE_PROOF_DOMAIN);
+    push(&prog_id.to_bytes());
+    push(&esc_pda.to_bytes());
+    push(run_key);
+    push(version_key);
+    push(&payer.to_bytes());
+    push(&deposited_at.to_le_bytes());
+    push(input_hash);
+    push(output_hash);
+    push(&item_count.to_le_bytes());
+    assert_eq!(offset, 258);
+    out
+}
+
+pub fn event_discriminator(name: &str) -> [u8; 8] {
+    let mut hasher = Sha256::new();
+    hasher.update(format!("event:{name}").as_bytes());
+    let hash = hasher.finalize();
+    let mut out = [0u8; 8];
+    out.copy_from_slice(&hash[..8]);
+    out
+}
+
+/// Anchor `emit_cpi!` event CPI tag (first 8 bytes of self-CPI instruction data).
+pub const ANCHOR_EVENT_IX_TAG: [u8; 8] = [228, 69, 165, 46, 81, 203, 154, 29];
+
+pub fn parse_run_receipt_event(
+    meta: &litesvm::types::TransactionMetadata,
+) -> Option<RunReceiptLogged> {
+    let want_disc = event_discriminator("RunReceiptLogged");
+    for inner_group in &meta.inner_instructions {
+        for inner in inner_group {
+            let data = &inner.instruction.data;
+            if data.len() >= 16
+                && data[..8] == ANCHOR_EVENT_IX_TAG
+                && data[8..16] == want_disc
+            {
+                let mut slice = &data[16..];
+                return Some(
+                    RunReceiptLogged::deserialize(&mut slice)
+                        .expect("deserialize RunReceiptLogged event"),
+                );
+            }
+        }
+    }
+    None
+}
+
+pub fn build_settle_escrow_ix_full(
+    settler: &Pubkey,
+    esc_pda: &Pubkey,
+    vlt_pda: &Pubkey,
+    usdc_mint: &Pubkey,
+    creator_pay_to: &Pubkey,
+    treasury: &Pubkey,
+    payer: &Pubkey,
+    rent_recipient: &Pubkey,
+    input_hash: &[u8; 32],
+    output_hash: &[u8; 32],
+    item_count: u64,
+) -> Instruction {
+    let (cfg_pda, _) = config_pda();
+    let creator_ata = associated_token_address(creator_pay_to, usdc_mint);
+    let treasury_ata = associated_token_address(treasury, usdc_mint);
+    let payer_ata = associated_token_address(payer, usdc_mint);
+    let (ev_auth, _) = event_authority_pda();
+
+    let params = SettleEscrowParams {
+        input_hash: *input_hash,
+        output_hash: *output_hash,
+        item_count,
+    };
+
+    Instruction {
+        program_id: program_id(),
+        accounts: vec![
+            AccountMeta::new_readonly(*settler, true),
+            AccountMeta::new_readonly(cfg_pda, false),
+            AccountMeta::new(*esc_pda, false),
+            AccountMeta::new(*vlt_pda, false),
+            AccountMeta::new_readonly(*usdc_mint, false),
+            AccountMeta::new(creator_ata, false),
+            AccountMeta::new(treasury_ata, false),
+            AccountMeta::new(payer_ata, false),
+            AccountMeta::new(*rent_recipient, false),
+            AccountMeta::new_readonly(INSTRUCTIONS_SYSVAR_ID, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(ev_auth, false),
+            AccountMeta::new_readonly(program_id(), false),
+        ],
+        data: encode_ix_data("settle_escrow", &params),
+    }
+}
+
 /// Custom Anchor error code offset.
 pub const ANCHOR_ERROR_OFFSET: u32 = 6000;
 
@@ -365,6 +504,9 @@ pub enum FacetErrorCode {
     InvalidPricingModel = 6022,
     OpenSlotExpired = 6023,
     InvalidTimeout = 6024,
+    EscrowExpired = 6025,
+    InvalidPayerAta = 6026,
+    InvalidRentRecipient = 6027,
 }
 
 pub fn assert_custom_error(res: TransactionResult, expected_code: u32) {
@@ -460,6 +602,197 @@ impl TestEnv {
         let msg = Message::new(&[create_ix, init_ix], Some(&payer.pubkey()));
         let tx = Transaction::new(&[payer, mint_kp], msg, blockhash);
         svm.send_transaction(tx).expect("create USDC mint");
+    }
+
+    pub fn new_with_freeze_authority() -> Self {
+        let mut svm = LiteSVM::new();
+
+        let so_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/deploy/facet_actor.so");
+        let so_bytes = std::fs::read(&so_path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}. Run `anchor build` first.", so_path.display()));
+        svm.add_program(program_id(), &so_bytes)
+            .expect("load facet_actor.so into LiteSVM");
+
+        let admin = Keypair::new();
+        let registrar = Keypair::new();
+        let settlement_operator = Keypair::new();
+        let runner_signer = Keypair::new();
+        let treasury = Keypair::new();
+        let mint_authority = Keypair::new();
+
+        for kp in [&admin, &settlement_operator, &treasury, &mint_authority] {
+            svm.airdrop(&kp.pubkey(), INITIAL_SOL_LAMPORTS)
+                .expect("airdrop SOL");
+        }
+
+        let usdc_mint_kp = Keypair::new();
+        let usdc_mint = usdc_mint_kp.pubkey();
+        let mint_len: usize = 82;
+        let lamports = svm.minimum_balance_for_rent_exemption(mint_len);
+        let create_ix = system_instruction::create_account(
+            &mint_authority.pubkey(),
+            &usdc_mint,
+            lamports,
+            mint_len as u64,
+            &token_program_id(),
+        );
+        let mut data = Vec::with_capacity(67);
+        data.push(20); // InitializeMint2
+        data.push(USDC_DECIMALS);
+        data.extend_from_slice(&mint_authority.pubkey().to_bytes());
+        data.push(1); // Some freeze authority
+        data.extend_from_slice(&mint_authority.pubkey().to_bytes());
+        let init_ix = Instruction {
+            program_id: token_program_id(),
+            accounts: vec![AccountMeta::new(usdc_mint, false)],
+            data,
+        };
+        let blockhash = svm.latest_blockhash();
+        let msg = Message::new(&[create_ix, init_ix], Some(&mint_authority.pubkey()));
+        let tx = Transaction::new(&[&mint_authority, &usdc_mint_kp], msg, blockhash);
+        svm.send_transaction(tx).expect("create USDC mint with freeze authority");
+
+        Self {
+            svm,
+            admin,
+            registrar,
+            settlement_operator,
+            runner_signer,
+            treasury,
+            mint_authority,
+            usdc_mint,
+        }
+    }
+
+    pub fn close_token_account(
+        &mut self,
+        fee_payer: &Keypair,
+        token_account: &Pubkey,
+        destination: &Pubkey,
+        owner: &Keypair,
+    ) {
+        let ix = Instruction {
+            program_id: TOKEN_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(*token_account, false),
+                AccountMeta::new(*destination, false),
+                AccountMeta::new_readonly(owner.pubkey(), true),
+            ],
+            data: vec![9], // CloseAccount
+        };
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&fee_payer.pubkey()));
+        let tx = if owner.pubkey() == fee_payer.pubkey() {
+            Transaction::new(&[fee_payer], msg, blockhash)
+        } else {
+            Transaction::new(&[fee_payer, owner], msg, blockhash)
+        };
+        self.svm.send_transaction(tx).expect("close token account");
+    }
+
+    pub fn freeze_token_account(&mut self, token_account: &Pubkey) {
+        let mint_auth = self.mint_authority.insecure_clone();
+        let ix = Instruction {
+            program_id: TOKEN_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(*token_account, false),
+                AccountMeta::new_readonly(self.usdc_mint, false),
+                AccountMeta::new_readonly(mint_auth.pubkey(), true),
+            ],
+            data: vec![10], // FreezeAccount
+        };
+        self.send_ix(ix, &mint_auth, &[&mint_auth])
+            .expect("freeze token account");
+    }
+
+    pub fn transfer_usdc(
+        &mut self,
+        fee_payer: &Keypair,
+        from: &Pubkey,
+        to: &Pubkey,
+        authority: &Keypair,
+        amount: u64,
+    ) {
+        let mut data = Vec::with_capacity(10);
+        data.push(12); // TransferChecked
+        data.extend_from_slice(&amount.to_le_bytes());
+        data.push(USDC_DECIMALS);
+        let ix = Instruction {
+            program_id: TOKEN_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(*from, false),
+                AccountMeta::new_readonly(self.usdc_mint, false),
+                AccountMeta::new(*to, false),
+                AccountMeta::new_readonly(authority.pubkey(), true),
+            ],
+            data,
+        };
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&fee_payer.pubkey()));
+        let tx = if authority.pubkey() == fee_payer.pubkey() {
+            Transaction::new(&[fee_payer], msg, blockhash)
+        } else {
+            Transaction::new(&[fee_payer, authority], msg, blockhash)
+        };
+        self.svm.send_transaction(tx).expect("transfer USDC");
+    }
+
+    pub fn settle_escrow(
+        &mut self,
+        fee_payer: &Keypair,
+        settler: &Keypair,
+        runner_signer: &Keypair,
+        esc_pda: &Pubkey,
+        vlt_pda: &Pubkey,
+        esc: &TaskEscrow,
+        input_hash: &[u8; 32],
+        output_hash: &[u8; 32],
+        item_count: u64,
+    ) -> TransactionResult {
+        let creator_pk = Pubkey::new_from_array(esc.creator_pay_to);
+        let payer_pk = Pubkey::new_from_array(esc.payer);
+        let rent_pk = Pubkey::new_from_array(esc.rent_recipient);
+        let treasury_pk = self.treasury.pubkey();
+
+        let msg_bytes = encode_usage_proof(
+            &program_id(),
+            esc_pda,
+            &esc.run_key,
+            &esc.version_key,
+            &payer_pk,
+            esc.deposited_at,
+            input_hash,
+            output_hash,
+            item_count,
+        );
+        let sig: [u8; 64] = runner_signer.sign_message(&msg_bytes).into();
+        let ed25519_ix = build_ed25519_ix(&runner_signer.pubkey().to_bytes(), &sig, &msg_bytes);
+        let settle_ix = build_settle_escrow_ix_full(
+            &settler.pubkey(),
+            esc_pda,
+            vlt_pda,
+            &self.usdc_mint,
+            &creator_pk,
+            &treasury_pk,
+            &payer_pk,
+            &rent_pk,
+            input_hash,
+            output_hash,
+            item_count,
+        );
+
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(
+            &[ed25519_ix, settle_ix],
+            Some(&fee_payer.pubkey()),
+        );
+        let tx = if settler.pubkey() == fee_payer.pubkey() {
+            Transaction::new(&[fee_payer], msg, blockhash)
+        } else {
+            Transaction::new(&[fee_payer, settler], msg, blockhash)
+        };
+        self.svm.send_transaction(tx)
     }
 
     pub fn send_ix(

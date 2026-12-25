@@ -51,4 +51,13 @@ pub mod facet_actor {
     ) -> Result<()> {
         instructions::deposit_escrow::handle_deposit_escrow(ctx, params)
     }
+
+    pub fn settle_escrow(
+        ctx: Context<SettleEscrow>,
+        input_hash: [u8; 32],
+        output_hash: [u8; 32],
+        item_count: u64,
+    ) -> Result<()> {
+        instructions::settle_escrow::handle_settle_escrow(ctx, input_hash, output_hash, item_count)
+    }
 }

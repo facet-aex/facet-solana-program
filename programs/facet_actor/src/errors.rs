@@ -53,4 +53,10 @@ pub enum FacetError {
     OpenSlotExpired,
     #[msg("Escrow timeout is outside configured min/max bounds")]
     InvalidTimeout,
+    #[msg("Escrow has expired and can no longer be settled")]
+    EscrowExpired,
+    #[msg("Payer associated token account does not match canonical ATA")]
+    InvalidPayerAta,
+    #[msg("Rent recipient does not match escrow rent recipient")]
+    InvalidRentRecipient,
 }
