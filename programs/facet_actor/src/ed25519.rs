@@ -477,4 +477,150 @@ mod tests {
             .expect_err("spoofed sysvar must fail");
         assert_eq!(err, Error::from(FacetError::InvalidInstructionsSysvar));
     }
+
+    fn build_instructions_sysvar_bytes(ixs: &[(&Pubkey, &[u8])], current_index: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        let count = ixs.len() as u16;
+        out.extend_from_slice(&count.to_le_bytes());
+
+        let offsets_start = out.len();
+        out.resize(offsets_start + ixs.len() * 2, 0);
+
+        for (i, (program_id, data)) in ixs.iter().enumerate() {
+            let offset = out.len() as u16;
+            let pos = offsets_start + i * 2;
+            out[pos..pos + 2].copy_from_slice(&offset.to_le_bytes());
+
+            out.extend_from_slice(&0u16.to_le_bytes()); // num_accounts
+            out.extend_from_slice(&program_id.to_bytes());
+            out.extend_from_slice(&(data.len() as u16).to_le_bytes());
+            out.extend_from_slice(data);
+        }
+
+        out.extend_from_slice(&current_index.to_le_bytes());
+        out
+    }
+
+    fn with_sysvar_account_info<F, R>(data: &mut [u8], f: F) -> R
+    where
+        F: FnOnce(&AccountInfo<'_>) -> R,
+    {
+        let key = solana_instructions_sysvar::ID;
+        let owner = Pubkey::default();
+        let mut lamports = 0u64;
+        let info = AccountInfo::new(&key, false, false, &mut lamports, data, &owner, false);
+        f(&info)
+    }
+
+    #[test]
+    fn test_verify_returns_missing_when_no_prior_ed25519_ix() {
+        let other_program = Pubkey::new_from_array([0x55; 32]);
+        let mut sysvar_data = build_instructions_sysvar_bytes(
+            &[(&other_program, b"noop"), (&other_program, b"target")],
+            1,
+        );
+        let expected_pk = Pubkey::new_from_array([0x01; 32]);
+        let err = with_sysvar_account_info(&mut sysvar_data, |info| {
+            verify_ed25519_instruction(info, &expected_pk, b"msg")
+        })
+        .expect_err("missing ed25519 ix must fail");
+        assert_eq!(err, Error::from(FacetError::MissingEd25519Instruction));
+    }
+
+    #[test]
+    fn test_verify_skips_unrelated_and_malformed_prior_ixs_to_match_valid_one() {
+        let other_program = Pubkey::new_from_array([0x55; 32]);
+        let pk_bytes = [0x09; 32];
+        let other_pk_bytes = [0x0A; 32];
+        let sig = [0x08; 64];
+        let msg = b"valid-message";
+
+        let malformed_data = vec![2u8; 16]; // num_signatures = 2 -> InvalidEd25519Format
+        let wrong_signer_data = build_canonical_ed25519_data(&other_pk_bytes, &sig, msg);
+        let valid_data = build_canonical_ed25519_data(&pk_bytes, &sig, msg);
+
+        let mut sysvar_data = build_instructions_sysvar_bytes(
+            &[
+                (&other_program, b"compute-budget"),
+                (&ED25519_PROGRAM_ID, &malformed_data),
+                (&ED25519_PROGRAM_ID, &wrong_signer_data),
+                (&ED25519_PROGRAM_ID, &valid_data),
+                (&other_program, b"target"),
+            ],
+            4,
+        );
+        let expected_pk = Pubkey::new_from_array(pk_bytes);
+        let res = with_sysvar_account_info(&mut sysvar_data, |info| {
+            verify_ed25519_instruction(info, &expected_pk, msg)
+        });
+        assert!(res.is_ok(), "expected match at index 3: {res:?}");
+    }
+
+    #[test]
+    fn test_verify_rejects_ed25519_ix_placed_after_current_index() {
+        let other_program = Pubkey::new_from_array([0x55; 32]);
+        let pk_bytes = [0x09; 32];
+        let sig = [0x08; 64];
+        let msg = b"after-current-index";
+        let valid_data = build_canonical_ed25519_data(&pk_bytes, &sig, msg);
+
+        let mut sysvar_data = build_instructions_sysvar_bytes(
+            &[
+                (&other_program, b"target"),
+                (&ED25519_PROGRAM_ID, &valid_data),
+            ],
+            0, // target is at index 0, valid Ed25519 is after at index 1
+        );
+        let expected_pk = Pubkey::new_from_array(pk_bytes);
+        let err = with_sysvar_account_info(&mut sysvar_data, |info| {
+            verify_ed25519_instruction(info, &expected_pk, msg)
+        })
+        .expect_err("ed25519 ix after current_index must be ignored");
+        assert_eq!(err, Error::from(FacetError::MissingEd25519Instruction));
+    }
+
+    #[test]
+    fn test_verify_reports_highest_priority_error() {
+        let other_program = Pubkey::new_from_array([0x55; 32]);
+        let pk_bytes = [0x09; 32];
+        let other_pk_bytes = [0x0A; 32];
+        let sig = [0x08; 64];
+        let msg = b"expected-msg";
+
+        let malformed_data = vec![2u8; 16]; // priority 1: InvalidEd25519Format
+        let wrong_signer_data = build_canonical_ed25519_data(&other_pk_bytes, &sig, msg); // priority 2
+        let wrong_msg_data = build_canonical_ed25519_data(&pk_bytes, &sig, b"tampered-msg"); // priority 3
+        let expected_pk = Pubkey::new_from_array(pk_bytes);
+
+        // Format + Signer -> Signer wins
+        let mut sysvar_data = build_instructions_sysvar_bytes(
+            &[
+                (&ED25519_PROGRAM_ID, &wrong_signer_data),
+                (&ED25519_PROGRAM_ID, &malformed_data),
+                (&other_program, b"target"),
+            ],
+            2,
+        );
+        let err = with_sysvar_account_info(&mut sysvar_data, |info| {
+            verify_ed25519_instruction(info, &expected_pk, msg)
+        })
+        .expect_err("must fail");
+        assert_eq!(err, Error::from(FacetError::InvalidEd25519Signer));
+
+        // Format + Signer + Message -> Message wins regardless of ordering
+        let mut sysvar_data = build_instructions_sysvar_bytes(
+            &[
+                (&ED25519_PROGRAM_ID, &wrong_msg_data),
+                (&ED25519_PROGRAM_ID, &wrong_signer_data),
+                (&ED25519_PROGRAM_ID, &malformed_data),
+                (&other_program, b"target"),
+            ],
+            3,
+        );
+        let err = with_sysvar_account_info(&mut sysvar_data, |info| {
+            verify_ed25519_instruction(info, &expected_pk, msg)
+        })
+        .expect_err("must fail");
+        assert_eq!(err, Error::from(FacetError::InvalidEd25519Message));
+    }
 }

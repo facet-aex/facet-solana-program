@@ -2,11 +2,13 @@ mod helpers;
 
 use helpers::{build_ed25519_ix, TestEnv, ED25519_PROGRAM_ID, INSTRUCTIONS_SYSVAR_ID};
 use solana_instruction::{AccountMeta, Instruction};
+use solana_instruction_error::InstructionError;
 use solana_keypair::Keypair;
 use solana_message::Message;
 use solana_pubkey::Pubkey;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
 
 const COMPUTE_BUDGET_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("ComputeBudget111111111111111111111111111111");
@@ -81,10 +83,11 @@ fn test_ed25519_precompile_rejects_one_byte_tampered_message() {
     let tx = Transaction::new(&[&env.admin], msg, blockhash);
     let res = env.svm.send_transaction(tx);
     let err = res.expect_err("tampered message must be rejected by Ed25519 precompile");
-    assert_ne!(
+    assert_eq!(
         err.err,
-        solana_transaction_error::TransactionError::ProgramAccountNotFound,
-        "precompile should be loaded, not ProgramAccountNotFound"
+        TransactionError::InstructionError(0, InstructionError::Custom(2)),
+        "expected PrecompileError::InvalidSignature (Custom(2)), got {:?}",
+        err.err
     );
 }
 
@@ -104,10 +107,11 @@ fn test_ed25519_precompile_rejects_wrong_pubkey() {
     let tx = Transaction::new(&[&env.admin], msg, blockhash);
     let res = env.svm.send_transaction(tx);
     let err = res.expect_err("wrong pubkey must be rejected by Ed25519 precompile");
-    assert_ne!(
+    assert_eq!(
         err.err,
-        solana_transaction_error::TransactionError::ProgramAccountNotFound,
-        "precompile should be loaded, not ProgramAccountNotFound"
+        TransactionError::InstructionError(0, InstructionError::Custom(2)),
+        "expected PrecompileError::InvalidSignature (Custom(2)), got {:?}",
+        err.err
     );
 }
 
