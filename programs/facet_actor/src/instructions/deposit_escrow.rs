@@ -54,6 +54,11 @@ pub struct DepositEscrow<'info> {
 
     #[account(
         mut,
+        address = anchor_spl::associated_token::get_associated_token_address_with_program_id(
+            &payer.key(),
+            &config.usdc_mint,
+            &token_program.key(),
+        ) @ FacetError::InvalidPayerAta,
         token::mint = usdc_mint,
         token::authority = payer,
         token::token_program = token_program,

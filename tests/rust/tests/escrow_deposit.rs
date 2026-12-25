@@ -353,3 +353,75 @@ fn test_deposit_rejects_invalid_timeout_and_paused_protocol() {
         FacetErrorCode::ProtocolPaused as u32,
     );
 }
+
+#[test]
+fn test_deposit_rejects_non_canonical_payer_token_account() {
+    let (mut env, _creator, version_key) = setup_env_with_actor(0b01, 500_000, 0, 0);
+    let payer = Keypair::new();
+    let operator = env.settlement_operator.insecure_clone();
+    let funder = env.admin.insecure_clone();
+    let mint = env.usdc_mint;
+
+    // Create a standalone (non-ATA) SPL token account owned by payer for usdc_mint
+    let non_ata_kp = Keypair::new();
+    let non_ata = non_ata_kp.pubkey();
+    assert_ne!(
+        non_ata,
+        helpers::associated_token_address(&payer.pubkey(), &mint),
+        "test account must not be the canonical ATA"
+    );
+
+    let token_acc_len: usize = 165; // SPL Token Account::LEN
+    let lamports = env.svm.minimum_balance_for_rent_exemption(token_acc_len);
+    let create_ix = solana_system_interface::instruction::create_account(
+        &funder.pubkey(),
+        &non_ata,
+        lamports,
+        token_acc_len as u64,
+        &helpers::TOKEN_PROGRAM_ID,
+    );
+    // SPL Token InitializeAccount3 (tag = 18): owner(32)
+    let mut init_data = Vec::with_capacity(33);
+    init_data.push(18);
+    init_data.extend_from_slice(&payer.pubkey().to_bytes());
+    let init_ix = solana_instruction::Instruction {
+        program_id: helpers::TOKEN_PROGRAM_ID,
+        accounts: vec![
+            solana_instruction::AccountMeta::new(non_ata, false),
+            solana_instruction::AccountMeta::new_readonly(mint, false),
+        ],
+        data: init_data,
+    };
+    let blockhash = env.svm.latest_blockhash();
+    let msg = solana_message::Message::new(&[create_ix, init_ix], Some(&funder.pubkey()));
+    let tx = solana_transaction::Transaction::new(&[&funder, &non_ata_kp], msg, blockhash);
+    env.svm
+        .send_transaction(tx)
+        .expect("create non-ATA SPL token account");
+
+    env.mint_usdc(&non_ata, 2_000_000);
+
+    let params = DepositEscrowParams {
+        run_key: sha256_bytes(b"run-non-ata-payer"),
+        open_slot: 200,
+        pricing_model: 0,
+        max_items_cap: 1,
+        timeout_seconds: 0,
+    };
+
+    let mut ix = env.build_deposit_escrow_ix(
+        &operator.pubkey(),
+        &payer.pubkey(),
+        &version_key,
+        &mint,
+        &params,
+    );
+    // Slot 5 is payer_usdc_ata
+    ix.accounts[5] = solana_instruction::AccountMeta::new(non_ata, false);
+
+    let blockhash = env.svm.latest_blockhash();
+    let msg = solana_message::Message::new(&[ix], Some(&operator.pubkey()));
+    let tx = solana_transaction::Transaction::new(&[&operator, &payer], msg, blockhash);
+    let res = env.svm.send_transaction(tx);
+    assert_custom_error(res, FacetErrorCode::InvalidPayerAta as u32);
+}

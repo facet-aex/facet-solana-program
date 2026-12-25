@@ -176,7 +176,7 @@ async function main() {
   const runnerSigner = requirePubkeyEnv("FACET_RUNNER_SIGNER_PUBKEY", env);
   const treasury = requirePubkeyEnv("FACET_TREASURY_PUBKEY", env);
 
-  const platformFeeBps = parseIntEnv("FACET_PLATFORM_FEE_BPS", env, 250);
+  const platformFeeBps = parseIntEnv("FACET_PLATFORM_FEE_BPS", env, 500);
   const defaultEscrowTimeout = BigInt(parseIntEnv("FACET_DEFAULT_ESCROW_TIMEOUT", env, 900));
   const minEscrowTimeout = BigInt(parseIntEnv("FACET_MIN_ESCROW_TIMEOUT", env, 300));
   const maxEscrowTimeout = BigInt(parseIntEnv("FACET_MAX_ESCROW_TIMEOUT", env, 3600));

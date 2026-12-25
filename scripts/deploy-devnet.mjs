@@ -136,6 +136,16 @@ async function main() {
     capture: true,
   }).trim();
 
+  const idl = JSON.parse(readFileSync(idlPath, "utf8"));
+  if (!idl.address || idl.address !== programId) {
+    throw new Error(
+      `Program ID mismatch: --program-keypair derives ${programId}, but ${idlPath} has address ${idl.address ?? "(missing)"}. ` +
+        `Anchor 1.2.2 enforces declare_id! in entry.rs (would fail with DeclaredProgramIdMismatch / 4100). ` +
+        `To deploy a separate Staging or Production program ID, update declare_id! in programs/facet_actor/src/lib.rs and [programs.devnet] in Anchor.toml, ` +
+        `then run "NO_DNA=1 anchor build && npm run codegen" before deploying.`
+    );
+  }
+
   // Sanity check that encoder imports cleanly and derive ProtocolConfig PDA
   void getAddressEncoder();
   const [configPda] = await getProgramDerivedAddress({
