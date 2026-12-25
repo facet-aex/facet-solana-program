@@ -154,7 +154,7 @@ Staging and Production use **separate Devnet Anchor program deployments** and **
 
 | Environment | Status | Manifest | Program ID | Solscan Devnet |
 | --- | --- | --- | --- | --- |
-| **Staging** | `pending_deploy` | [`deployments/devnet-staging.json`](deployments/devnet-staging.json) | *TBD (deploy pending)* | `https://solscan.io/account/<programId>?cluster=devnet` |
+| **Staging** | `initialized` | [`deployments/devnet-staging.json`](deployments/devnet-staging.json) | `GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P` | [Program](https://solscan.io/account/GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P?cluster=devnet) · [Config PDA](https://solscan.io/account/W1mYsHjdt6NN6Gtfj5iCRmk7hpwevM6xbt2gB2R6TEy?cluster=devnet) · [Init Tx](https://solscan.io/tx/4MNddkBTMDVx3BAiEkC1ryok21NiDsTqNzQgBDwdksdYqthUZTqaXW8bTnZjfJmBftbsPXfqZ4D4J7NEd6ig56VJ?cluster=devnet) |
 | **Production** | `pending_deploy` | [`deployments/devnet-production.json`](deployments/devnet-production.json) | *TBD (deploy pending)* | `https://solscan.io/account/<programId>?cluster=devnet` |
 
 ### Deploying & Initializing (Maintainers)
