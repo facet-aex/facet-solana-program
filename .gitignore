@@ -8,3 +8,4 @@ test-ledger/
 .DS_Store
 dist/
 clients/js/dist/
+.env*
