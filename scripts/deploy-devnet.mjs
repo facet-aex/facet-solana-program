@@ -44,9 +44,9 @@ function parseArgs(argv) {
   return { env, deployerKeypair, programKeypair, dryRun };
 }
 
-function resolveEnvVar(baseName, env) {
-  const suffix = env.toUpperCase();
-  return process.env[`${baseName}_${suffix}`] || process.env[baseName] || "";
+function requireEnvVar(baseName, env) {
+  const name = `${baseName}_${env.toUpperCase()}`;
+  return process.env[name]?.trim() || "";
 }
 
 function requireDedicatedRpcUrl() {
@@ -114,11 +114,11 @@ async function main() {
   const rpcUrl = requireDedicatedRpcUrl();
 
   const deployerPath = requireKeypairFile(
-    cliDeployer || resolveEnvVar("FACET_DEPLOYER_KEYPAIR", env),
+    cliDeployer || requireEnvVar("FACET_DEPLOYER_KEYPAIR", env),
     `deployer keypair for ${env} (FACET_DEPLOYER_KEYPAIR_${env.toUpperCase()} or --deployer-keypair)`
   );
   const programPath = requireKeypairFile(
-    cliProgram || resolveEnvVar("FACET_PROGRAM_KEYPAIR", env),
+    cliProgram || requireEnvVar("FACET_PROGRAM_KEYPAIR", env),
     `program keypair for ${env} (FACET_PROGRAM_KEYPAIR_${env.toUpperCase()} or --program-keypair)`
   );
 

@@ -62,6 +62,11 @@ function resolveEnvVar(baseName, env) {
   return process.env[`${baseName}_${suffix}`] || process.env[baseName] || "";
 }
 
+function requireEnvVarStrict(baseName, env) {
+  const name = `${baseName}_${env.toUpperCase()}`;
+  return process.env[name]?.trim() || "";
+}
+
 function requireDedicatedRpcUrl() {
   const rpcUrl = process.env.FACET_SOLANA_RPC_URL?.trim();
   if (!rpcUrl) {
@@ -84,9 +89,10 @@ function requireDedicatedRpcUrl() {
 }
 
 function requirePubkeyEnv(baseName, env) {
-  const raw = resolveEnvVar(baseName, env).trim();
+  const name = `${baseName}_${env.toUpperCase()}`;
+  const raw = requireEnvVarStrict(baseName, env);
   if (!raw) {
-    throw new Error(`Missing required pubkey env var: ${baseName}_${env.toUpperCase()} (or ${baseName}).`);
+    throw new Error(`Missing required pubkey env var: ${name}.`);
   }
   return address(raw);
 }
@@ -178,8 +184,8 @@ async function main() {
 
   const adminPath =
     cliAdmin ||
-    resolveEnvVar("FACET_ADMIN_KEYPAIR", env) ||
-    resolveEnvVar("FACET_DEPLOYER_KEYPAIR", env);
+    requireEnvVarStrict("FACET_ADMIN_KEYPAIR", env) ||
+    requireEnvVarStrict("FACET_DEPLOYER_KEYPAIR", env);
   if (!adminPath) {
     throw new Error(
       `Missing admin keypair path (FACET_ADMIN_KEYPAIR_${env.toUpperCase()} or --admin-keypair).`
@@ -216,17 +222,15 @@ async function main() {
       usdcMint,
       config: configPda,
       systemProgram: SYSTEM_PROGRAM_ADDRESS,
-      params: {
-        registrar,
-        settlementOperator,
-        runnerSigner,
-        treasury,
-        platformFeeBps,
-        defaultEscrowTimeout,
-        minEscrowTimeout,
-        maxEscrowTimeout,
-        openSlotWindow,
-      },
+      registrar,
+      settlementOperator,
+      runnerSigner,
+      treasury,
+      platformFeeBps,
+      defaultEscrowTimeout,
+      minEscrowTimeout,
+      maxEscrowTimeout,
+      openSlotWindow,
     },
     { programAddress: programId }
   );
