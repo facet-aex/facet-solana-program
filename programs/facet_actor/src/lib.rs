@@ -30,4 +30,18 @@ pub mod facet_actor {
     pub fn update_config(ctx: Context<UpdateConfig>, params: UpdateConfigParams) -> Result<()> {
         instructions::update_config::handle_update_config(ctx, params)
     }
+
+    pub fn register_actor_version(
+        ctx: Context<RegisterActorVersion>,
+        params: RegisterActorVersionParams,
+    ) -> Result<()> {
+        instructions::register_actor_version::handle_register_actor_version(ctx, params)
+    }
+
+    pub fn deactivate_actor_version(
+        ctx: Context<DeactivateActorVersion>,
+        version_key: [u8; 32],
+    ) -> Result<()> {
+        instructions::deactivate_actor_version::handle_deactivate_actor_version(ctx, version_key)
+    }
 }

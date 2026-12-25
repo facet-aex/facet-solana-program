@@ -63,8 +63,69 @@ pub fn build_ed25519_ix(pubkey: &[u8; 32], signature: &[u8; 64], message: &[u8])
 
 pub const PROGRAM_ID_STR: &str = "GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P";
 pub const CONFIG_SEED: &[u8] = b"config";
+pub const ACTOR_SEED: &[u8] = b"actor";
+pub const ACTOR_VERSION_SEED: &[u8] = b"actor_version";
+pub const EVENT_AUTHORITY_SEED: &[u8] = b"__event_authority";
+pub const REG_ATTESTATION_DOMAIN: &[u8] = b"FACET_SOL_REG_V1";
+pub const COMPUTE_BUDGET_PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("ComputeBudget111111111111111111111111111111");
 pub const USDC_DECIMALS: u8 = 6;
 pub const INITIAL_SOL_LAMPORTS: u64 = 10_000_000_000; // 10 SOL
+
+pub fn actor_pda(actor_key: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[ACTOR_SEED, actor_key], &program_id())
+}
+
+pub fn actor_version_pda(version_key: &[u8; 32]) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[ACTOR_VERSION_SEED, version_key], &program_id())
+}
+
+pub fn event_authority_pda() -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[EVENT_AUTHORITY_SEED], &program_id())
+}
+
+pub fn associated_token_address(wallet: &Pubkey, mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(
+        &[
+            &wallet.to_bytes(),
+            &TOKEN_PROGRAM_ID.to_bytes(),
+            &mint.to_bytes(),
+        ],
+        &ASSOCIATED_TOKEN_PROGRAM_ID,
+    )
+    .0
+}
+
+pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+pub fn compute_unit_limit_ix(units: u32) -> Instruction {
+    let mut data = Vec::with_capacity(5);
+    data.push(2); // SetComputeUnitLimit
+    data.extend_from_slice(&units.to_le_bytes());
+    Instruction {
+        program_id: COMPUTE_BUDGET_PROGRAM_ID,
+        accounts: vec![],
+        data,
+    }
+}
+
+pub fn compute_unit_price_ix(micro_lamports: u64) -> Instruction {
+    let mut data = Vec::with_capacity(9);
+    data.push(3); // SetComputeUnitPrice
+    data.extend_from_slice(&micro_lamports.to_le_bytes());
+    Instruction {
+        program_id: COMPUTE_BUDGET_PROGRAM_ID,
+        accounts: vec![],
+        data,
+    }
+}
 
 pub fn program_id() -> Pubkey {
     Pubkey::from_str(PROGRAM_ID_STR).expect("valid program id")
@@ -145,11 +206,91 @@ pub struct ProtocolConfig {
 
 pub fn deserialize_account<T: BorshDeserialize>(data: &[u8]) -> T {
     assert!(data.len() >= 8, "account data shorter than 8-byte discriminator");
-    T::try_from_slice(&data[8..]).expect("deserialize account data")
+    let mut slice = &data[8..];
+    T::deserialize(&mut slice).expect("deserialize account data")
 }
 
 /// Custom Anchor error code offset.
 pub const ANCHOR_ERROR_OFFSET: u32 = 6000;
+
+#[derive(BorshSerialize, BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RegisterActorVersionParams {
+    pub actor_key: [u8; 32],
+    pub version_key: [u8; 32],
+    pub image_digest: [u8; 32],
+    pub commit_sha: [u8; 20],
+    pub manifest_hash: [u8; 32],
+    pub pricing_flags: u8,
+    pub pay_per_run_atomic: u64,
+    pub pay_per_result_atomic: u64,
+    pub max_items_cap: u16,
+    pub egress_mode: u8,
+    pub schema_uri: String,
+    pub expires_at: i64,
+}
+
+#[derive(BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ActorAccount {
+    pub actor_key: [u8; 32],
+    pub creator: [u8; 32],
+    pub latest_version_key: [u8; 32],
+    pub version_count: u32,
+    pub status: u8,
+    pub created_at: i64,
+    pub bump: u8,
+}
+
+#[derive(BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ActorVersionAccount {
+    pub version_key: [u8; 32],
+    pub actor_pda: [u8; 32],
+    pub creator_pay_to: [u8; 32],
+    pub image_digest: [u8; 32],
+    pub commit_sha: [u8; 20],
+    pub manifest_hash: [u8; 32],
+    pub pricing_flags: u8,
+    pub pay_per_run_atomic: u64,
+    pub pay_per_result_atomic: u64,
+    pub max_items_cap: u16,
+    pub egress_mode: u8,
+    pub active: bool,
+    pub registered_at: i64,
+    pub bump: u8,
+    pub schema_uri: String,
+}
+
+pub fn encode_registration_attestation(
+    prog_id: &Pubkey,
+    creator: &Pubkey,
+    params: &RegisterActorVersionParams,
+) -> [u8; 288] {
+    let mut out = [0u8; 288];
+    let mut offset = 0usize;
+    let mut push = |bytes: &[u8]| {
+        let end = offset + bytes.len();
+        out[offset..end].copy_from_slice(bytes);
+        offset = end;
+    };
+
+    let schema_uri_hash = sha256_bytes(params.schema_uri.as_bytes());
+    push(REG_ATTESTATION_DOMAIN);
+    push(&prog_id.to_bytes());
+    push(&params.actor_key);
+    push(&params.version_key);
+    push(&creator.to_bytes());
+    push(&params.image_digest);
+    push(&params.commit_sha);
+    push(&params.manifest_hash);
+    push(&[params.pricing_flags]);
+    push(&params.pay_per_run_atomic.to_le_bytes());
+    push(&params.pay_per_result_atomic.to_le_bytes());
+    push(&params.max_items_cap.to_le_bytes());
+    push(&[params.egress_mode]);
+    push(&schema_uri_hash);
+    push(&params.expires_at.to_le_bytes());
+    assert_eq!(offset, 288);
+    out
+}
 
 /// Mirror of `FacetError` variant codes (must match `programs/facet_actor/src/errors.rs`).
 #[repr(u32)]
@@ -165,6 +306,16 @@ pub enum FacetErrorCode {
     InvalidEd25519Format = 6007,
     InvalidEd25519Signer = 6008,
     InvalidEd25519Message = 6009,
+    ProtocolPaused = 6010,
+    ActorOwnerMismatch = 6011,
+    AttestationExpired = 6012,
+    InvalidPricingFlags = 6013,
+    InvalidPrice = 6014,
+    InvalidMaxItemsCap = 6015,
+    InvalidEgressMode = 6016,
+    InvalidSchemaUri = 6017,
+    InvalidMint = 6018,
+    ArithmeticOverflow = 6019,
 }
 
 pub fn assert_custom_error(res: TransactionResult, expected_code: u32) {
@@ -348,6 +499,102 @@ impl TestEnv {
     ) -> TransactionResult {
         let ix = self.build_update_config_ix(&signer.pubkey(), params);
         self.send_ix(ix, signer, &[signer])
+    }
+
+    pub fn build_register_actor_version_ix(
+        &self,
+        creator: &Pubkey,
+        usdc_mint: &Pubkey,
+        params: &RegisterActorVersionParams,
+    ) -> Instruction {
+        let (cfg_pda, _) = config_pda();
+        let (act_pda, _) = actor_pda(&params.actor_key);
+        let (ver_pda, _) = actor_version_pda(&params.version_key);
+        let creator_ata = associated_token_address(creator, usdc_mint);
+        let (ev_auth, _) = event_authority_pda();
+
+        Instruction {
+            program_id: program_id(),
+            accounts: vec![
+                AccountMeta::new(*creator, true),
+                AccountMeta::new_readonly(cfg_pda, false),
+                AccountMeta::new_readonly(*usdc_mint, false),
+                AccountMeta::new(creator_ata, false),
+                AccountMeta::new(act_pda, false),
+                AccountMeta::new(ver_pda, false),
+                AccountMeta::new_readonly(INSTRUCTIONS_SYSVAR_ID, false),
+                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                AccountMeta::new_readonly(ASSOCIATED_TOKEN_PROGRAM_ID, false),
+                AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+                AccountMeta::new_readonly(ev_auth, false),
+                AccountMeta::new_readonly(program_id(), false),
+            ],
+            data: encode_ix_data("register_actor_version", params),
+        }
+    }
+
+    pub fn register_actor_version(
+        &mut self,
+        creator: &Keypair,
+        attestation_signer: &Keypair,
+        params: &RegisterActorVersionParams,
+    ) -> TransactionResult {
+        let msg_bytes = encode_registration_attestation(&program_id(), &creator.pubkey(), params);
+        let sig: [u8; 64] = attestation_signer.sign_message(&msg_bytes).into();
+        let ed25519_ix = build_ed25519_ix(&attestation_signer.pubkey().to_bytes(), &sig, &msg_bytes);
+        let reg_ix = self.build_register_actor_version_ix(&creator.pubkey(), &self.usdc_mint, params);
+
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(
+            &[
+                compute_unit_limit_ix(300_000),
+                compute_unit_price_ix(1_000),
+                ed25519_ix,
+                reg_ix,
+            ],
+            Some(&creator.pubkey()),
+        );
+        let tx = Transaction::new(&[creator], msg, blockhash);
+        self.svm.send_transaction(tx)
+    }
+
+    pub fn build_deactivate_actor_version_ix(
+        &self,
+        authority: &Pubkey,
+        version_key: &[u8; 32],
+    ) -> Instruction {
+        let (cfg_pda, _) = config_pda();
+        let (ver_pda, _) = actor_version_pda(version_key);
+        let (ev_auth, _) = event_authority_pda();
+
+        Instruction {
+            program_id: program_id(),
+            accounts: vec![
+                AccountMeta::new_readonly(*authority, true),
+                AccountMeta::new_readonly(cfg_pda, false),
+                AccountMeta::new(ver_pda, false),
+                AccountMeta::new_readonly(ev_auth, false),
+                AccountMeta::new_readonly(program_id(), false),
+            ],
+            data: encode_ix_data("deactivate_actor_version", version_key),
+        }
+    }
+
+    pub fn deactivate_actor_version(
+        &mut self,
+        authority: &Keypair,
+        version_key: &[u8; 32],
+    ) -> TransactionResult {
+        let ix = self.build_deactivate_actor_version_ix(&authority.pubkey(), version_key);
+        let fee_payer = self.admin.insecure_clone();
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&fee_payer.pubkey()));
+        let tx = if authority.pubkey() == fee_payer.pubkey() {
+            Transaction::new(&[&fee_payer], msg, blockhash)
+        } else {
+            Transaction::new(&[&fee_payer, authority], msg, blockhash)
+        };
+        self.svm.send_transaction(tx)
     }
 }
 

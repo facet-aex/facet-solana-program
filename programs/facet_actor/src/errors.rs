@@ -23,4 +23,24 @@ pub enum FacetError {
     InvalidEd25519Signer,
     #[msg("Ed25519 signed message does not match expected payload")]
     InvalidEd25519Message,
+    #[msg("Protocol is currently paused")]
+    ProtocolPaused,
+    #[msg("Actor is already owned by a different creator")]
+    ActorOwnerMismatch,
+    #[msg("Registration attestation has expired")]
+    AttestationExpired,
+    #[msg("Pricing flags are invalid")]
+    InvalidPricingFlags,
+    #[msg("Price must be greater than zero for enabled pricing models")]
+    InvalidPrice,
+    #[msg("Max items cap must be between 1 and 1000 when PAY_PER_RESULT is enabled")]
+    InvalidMaxItemsCap,
+    #[msg("Egress mode must be 0 (NONE) or 1 (PUBLIC_HTTP)")]
+    InvalidEgressMode,
+    #[msg("Schema URI exceeds maximum length of 160 bytes")]
+    InvalidSchemaUri,
+    #[msg("USDC mint does not match protocol config")]
+    InvalidMint,
+    #[msg("Arithmetic overflow")]
+    ArithmeticOverflow,
 }
