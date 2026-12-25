@@ -1,0 +1,10 @@
+target/
+node_modules/
+.anchor/
+.surfpool/
+*.keypair.json
+*-keypair.json
+test-ledger/
+.DS_Store
+dist/
+clients/js/dist/
