@@ -60,4 +60,8 @@ pub mod facet_actor {
     ) -> Result<()> {
         instructions::settle_escrow::handle_settle_escrow(ctx, input_hash, output_hash, item_count)
     }
+
+    pub fn refund_escrow(ctx: Context<RefundEscrow>) -> Result<()> {
+        instructions::refund_escrow::handle_refund_escrow(ctx)
+    }
 }

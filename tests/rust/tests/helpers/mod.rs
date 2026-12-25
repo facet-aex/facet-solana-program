@@ -319,6 +319,68 @@ pub fn parse_run_receipt_event(
     None
 }
 
+#[derive(BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TaskEscrowRefunded {
+    pub run_key: [u8; 32],
+    pub version_key: [u8; 32],
+    pub caller: [u8; 32],
+    pub refund_amount: u64,
+    pub expired: bool,
+    pub refunded_at: i64,
+}
+
+pub fn parse_refund_event(
+    meta: &litesvm::types::TransactionMetadata,
+) -> Option<TaskEscrowRefunded> {
+    let want_disc = event_discriminator("TaskEscrowRefunded");
+    for inner_group in &meta.inner_instructions {
+        for inner in inner_group {
+            let data = &inner.instruction.data;
+            if data.len() >= 16
+                && data[..8] == ANCHOR_EVENT_IX_TAG
+                && data[8..16] == want_disc
+            {
+                let mut slice = &data[16..];
+                return Some(
+                    TaskEscrowRefunded::deserialize(&mut slice)
+                        .expect("deserialize TaskEscrowRefunded event"),
+                );
+            }
+        }
+    }
+    None
+}
+
+pub fn build_refund_escrow_ix_full(
+    caller: &Pubkey,
+    esc_pda: &Pubkey,
+    vlt_pda: &Pubkey,
+    usdc_mint: &Pubkey,
+    payer: &Pubkey,
+    rent_recipient: &Pubkey,
+) -> Instruction {
+    let (cfg_pda, _) = config_pda();
+    let payer_ata = associated_token_address(payer, usdc_mint);
+    let (ev_auth, _) = event_authority_pda();
+
+    Instruction {
+        program_id: program_id(),
+        accounts: vec![
+            AccountMeta::new_readonly(*caller, true),
+            AccountMeta::new_readonly(cfg_pda, false),
+            AccountMeta::new(*esc_pda, false),
+            AccountMeta::new(*vlt_pda, false),
+            AccountMeta::new_readonly(*usdc_mint, false),
+            AccountMeta::new(payer_ata, false),
+            AccountMeta::new(*rent_recipient, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(ev_auth, false),
+            AccountMeta::new_readonly(program_id(), false),
+        ],
+        data: ix_discriminator("refund_escrow").to_vec(),
+    }
+}
+
 pub fn build_settle_escrow_ix_full(
     settler: &Pubkey,
     esc_pda: &Pubkey,
@@ -507,6 +569,7 @@ pub enum FacetErrorCode {
     EscrowExpired = 6025,
     InvalidPayerAta = 6026,
     InvalidRentRecipient = 6027,
+    EscrowNotExpired = 6028,
 }
 
 pub fn assert_custom_error(res: TransactionResult, expected_code: u32) {
@@ -736,6 +799,34 @@ impl TestEnv {
             Transaction::new(&[fee_payer, authority], msg, blockhash)
         };
         self.svm.send_transaction(tx).expect("transfer USDC");
+    }
+
+    pub fn refund_escrow(
+        &mut self,
+        fee_payer: &Keypair,
+        caller: &Keypair,
+        esc_pda: &Pubkey,
+        vlt_pda: &Pubkey,
+        esc: &TaskEscrow,
+        rent_recipient: &Pubkey,
+    ) -> TransactionResult {
+        let payer_pk = Pubkey::new_from_array(esc.payer);
+        let ix = build_refund_escrow_ix_full(
+            &caller.pubkey(),
+            esc_pda,
+            vlt_pda,
+            &self.usdc_mint,
+            &payer_pk,
+            rent_recipient,
+        );
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&fee_payer.pubkey()));
+        let tx = if caller.pubkey() == fee_payer.pubkey() {
+            Transaction::new(&[fee_payer], msg, blockhash)
+        } else {
+            Transaction::new(&[fee_payer, caller], msg, blockhash)
+        };
+        self.svm.send_transaction(tx)
     }
 
     pub fn settle_escrow(

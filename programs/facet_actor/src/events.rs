@@ -64,8 +64,7 @@ pub struct RunReceiptLogged {
 pub struct TaskEscrowRefunded {
     pub run_key: [u8; 32],
     pub version_key: [u8; 32],
-    pub escrow_pda: Pubkey,
-    pub payer: Pubkey,
+    pub caller: Pubkey,
     pub refund_amount: u64,
     pub expired: bool,
     pub refunded_at: i64,

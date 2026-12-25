@@ -59,4 +59,6 @@ pub enum FacetError {
     InvalidPayerAta,
     #[msg("Rent recipient does not match escrow rent recipient")]
     InvalidRentRecipient,
+    #[msg("Escrow has not expired yet; only settlement operator may refund early")]
+    EscrowNotExpired,
 }
