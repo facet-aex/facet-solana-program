@@ -65,6 +65,8 @@ pub const PROGRAM_ID_STR: &str = "GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P";
 pub const CONFIG_SEED: &[u8] = b"config";
 pub const ACTOR_SEED: &[u8] = b"actor";
 pub const ACTOR_VERSION_SEED: &[u8] = b"actor_version";
+pub const ESCROW_SEED: &[u8] = b"escrow";
+pub const VAULT_SEED: &[u8] = b"vault";
 pub const EVENT_AUTHORITY_SEED: &[u8] = b"__event_authority";
 pub const REG_ATTESTATION_DOMAIN: &[u8] = b"FACET_SOL_REG_V1";
 pub const COMPUTE_BUDGET_PROGRAM_ID: Pubkey =
@@ -78,6 +80,20 @@ pub fn actor_pda(actor_key: &[u8; 32]) -> (Pubkey, u8) {
 
 pub fn actor_version_pda(version_key: &[u8; 32]) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[ACTOR_VERSION_SEED, version_key], &program_id())
+}
+
+pub fn escrow_pda(run_key: &[u8; 32], open_slot: u64) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[ESCROW_SEED, run_key, &open_slot.to_le_bytes()],
+        &program_id(),
+    )
+}
+
+pub fn vault_pda(run_key: &[u8; 32], open_slot: u64) -> (Pubkey, u8) {
+    Pubkey::find_program_address(
+        &[VAULT_SEED, run_key, &open_slot.to_le_bytes()],
+        &program_id(),
+    )
 }
 
 pub fn event_authority_pda() -> (Pubkey, u8) {
@@ -292,6 +308,34 @@ pub fn encode_registration_attestation(
     out
 }
 
+#[derive(BorshSerialize, BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DepositEscrowParams {
+    pub run_key: [u8; 32],
+    pub open_slot: u64,
+    pub pricing_model: u8,
+    pub max_items_cap: u16,
+    pub timeout_seconds: i64,
+}
+
+#[derive(BorshDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TaskEscrow {
+    pub run_key: [u8; 32],
+    pub version_key: [u8; 32],
+    pub actor_version_pda: [u8; 32],
+    pub payer: [u8; 32],
+    pub creator_pay_to: [u8; 32],
+    pub rent_recipient: [u8; 32],
+    pub pricing_model: u8,
+    pub unit_price_atomic: u64,
+    pub max_amount: u64,
+    pub max_items_cap: u16,
+    pub open_slot: u64,
+    pub deposited_at: i64,
+    pub expires_at: i64,
+    pub bump: u8,
+    pub vault_bump: u8,
+}
+
 /// Mirror of `FacetError` variant codes (must match `programs/facet_actor/src/errors.rs`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug)]
@@ -316,6 +360,11 @@ pub enum FacetErrorCode {
     InvalidSchemaUri = 6017,
     InvalidMint = 6018,
     ArithmeticOverflow = 6019,
+    ActorVersionInactive = 6020,
+    PricingModelNotEnabled = 6021,
+    InvalidPricingModel = 6022,
+    OpenSlotExpired = 6023,
+    InvalidTimeout = 6024,
 }
 
 pub fn assert_custom_error(res: TransactionResult, expected_code: u32) {
@@ -593,6 +642,111 @@ impl TestEnv {
             Transaction::new(&[&fee_payer], msg, blockhash)
         } else {
             Transaction::new(&[&fee_payer, authority], msg, blockhash)
+        };
+        self.svm.send_transaction(tx)
+    }
+
+    pub fn create_ata(&mut self, funder: &Keypair, owner: &Pubkey, mint: &Pubkey) -> Pubkey {
+        let ata = associated_token_address(owner, mint);
+        let ix = Instruction {
+            program_id: ASSOCIATED_TOKEN_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(funder.pubkey(), true),
+                AccountMeta::new(ata, false),
+                AccountMeta::new_readonly(*owner, false),
+                AccountMeta::new_readonly(*mint, false),
+                AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            ],
+            data: vec![1], // CreateIdempotent
+        };
+        self.send_ix(ix, funder, &[funder])
+            .expect("create associated token account");
+        ata
+    }
+
+    pub fn mint_usdc(&mut self, dest_ata: &Pubkey, amount: u64) {
+        // SPL Token MintTo (tag = 7): amount(u64 LE)
+        let mut data = Vec::with_capacity(9);
+        data.push(7);
+        data.extend_from_slice(&amount.to_le_bytes());
+        let mint_auth = self.mint_authority.insecure_clone();
+        let ix = Instruction {
+            program_id: TOKEN_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new(self.usdc_mint, false),
+                AccountMeta::new(*dest_ata, false),
+                AccountMeta::new_readonly(mint_auth.pubkey(), true),
+            ],
+            data,
+        };
+        self.send_ix(ix, &mint_auth, &[&mint_auth])
+            .expect("mint USDC to ATA");
+    }
+
+    pub fn get_token_balance(&self, token_account: &Pubkey) -> u64 {
+        let acc = self
+            .get_account(token_account)
+            .expect("token account must exist");
+        assert!(acc.data.len() >= 72, "token account data too short");
+        u64::from_le_bytes(acc.data[64..72].try_into().unwrap())
+    }
+
+    pub fn build_deposit_escrow_ix(
+        &self,
+        fee_payer: &Pubkey,
+        payer: &Pubkey,
+        version_key: &[u8; 32],
+        usdc_mint: &Pubkey,
+        params: &DepositEscrowParams,
+    ) -> Instruction {
+        let (cfg_pda, _) = config_pda();
+        let (ver_pda, _) = actor_version_pda(version_key);
+        let payer_ata = associated_token_address(payer, usdc_mint);
+        let (esc_pda, _) = escrow_pda(&params.run_key, params.open_slot);
+        let (vlt_pda, _) = vault_pda(&params.run_key, params.open_slot);
+        let (ev_auth, _) = event_authority_pda();
+
+        Instruction {
+            program_id: program_id(),
+            accounts: vec![
+                AccountMeta::new(*fee_payer, true),
+                AccountMeta::new_readonly(*payer, true),
+                AccountMeta::new_readonly(cfg_pda, false),
+                AccountMeta::new_readonly(ver_pda, false),
+                AccountMeta::new_readonly(*usdc_mint, false),
+                AccountMeta::new(payer_ata, false),
+                AccountMeta::new(esc_pda, false),
+                AccountMeta::new(vlt_pda, false),
+                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+                AccountMeta::new_readonly(ev_auth, false),
+                AccountMeta::new_readonly(program_id(), false),
+            ],
+            data: encode_ix_data("deposit_escrow", params),
+        }
+    }
+
+    pub fn deposit_escrow(
+        &mut self,
+        fee_payer: &Keypair,
+        payer: &Keypair,
+        version_key: &[u8; 32],
+        params: &DepositEscrowParams,
+    ) -> TransactionResult {
+        let ix = self.build_deposit_escrow_ix(
+            &fee_payer.pubkey(),
+            &payer.pubkey(),
+            version_key,
+            &self.usdc_mint,
+            params,
+        );
+        let blockhash = self.svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&fee_payer.pubkey()));
+        let tx = if payer.pubkey() == fee_payer.pubkey() {
+            Transaction::new(&[fee_payer], msg, blockhash)
+        } else {
+            Transaction::new(&[fee_payer, payer], msg, blockhash)
         };
         self.svm.send_transaction(tx)
     }

@@ -43,4 +43,14 @@ pub enum FacetError {
     InvalidMint,
     #[msg("Arithmetic overflow")]
     ArithmeticOverflow,
+    #[msg("Actor version is not active")]
+    ActorVersionInactive,
+    #[msg("Requested pricing model is not enabled for this actor version")]
+    PricingModelNotEnabled,
+    #[msg("Pricing model must be 0 (PAY_PER_RUN) or 1 (PAY_PER_RESULT)")]
+    InvalidPricingModel,
+    #[msg("Escrow open_slot is outside the allowed protocol window")]
+    OpenSlotExpired,
+    #[msg("Escrow timeout is outside configured min/max bounds")]
+    InvalidTimeout,
 }
