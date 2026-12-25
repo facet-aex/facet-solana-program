@@ -23,6 +23,43 @@ pub const TOKEN_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const ASSOCIATED_TOKEN_PROGRAM_ID: Pubkey =
     Pubkey::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+pub const ED25519_PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("Ed25519SigVerify111111111111111111111111111");
+pub const INSTRUCTIONS_SYSVAR_ID: Pubkey =
+    Pubkey::from_str_const("Sysvar1nstructions1111111111111111111111111");
+
+/// Builds a canonical single-signature `Ed25519SigVerify` precompile instruction
+/// with all `*_instruction_index` fields set to `u16::MAX` (current instruction).
+pub fn build_ed25519_ix(pubkey: &[u8; 32], signature: &[u8; 64], message: &[u8]) -> Instruction {
+    const HEADER_LEN: u16 = 16;
+    const PUBKEY_LEN: u16 = 32;
+    const SIG_LEN: u16 = 64;
+
+    let pk_offset = HEADER_LEN;
+    let sig_offset = pk_offset + PUBKEY_LEN;
+    let msg_offset = sig_offset + SIG_LEN;
+    let msg_len = u16::try_from(message.len()).expect("ed25519 message fits in u16");
+
+    let mut data = Vec::with_capacity(msg_offset as usize + message.len());
+    data.push(1); // num_signatures
+    data.push(0); // padding
+    data.extend_from_slice(&sig_offset.to_le_bytes());
+    data.extend_from_slice(&u16::MAX.to_le_bytes());
+    data.extend_from_slice(&pk_offset.to_le_bytes());
+    data.extend_from_slice(&u16::MAX.to_le_bytes());
+    data.extend_from_slice(&msg_offset.to_le_bytes());
+    data.extend_from_slice(&msg_len.to_le_bytes());
+    data.extend_from_slice(&u16::MAX.to_le_bytes());
+    data.extend_from_slice(pubkey);
+    data.extend_from_slice(signature);
+    data.extend_from_slice(message);
+
+    Instruction {
+        program_id: ED25519_PROGRAM_ID,
+        accounts: vec![],
+        data,
+    }
+}
 
 pub const PROGRAM_ID_STR: &str = "GQKDf2XbU5yLGz31Eweqr9imDdgkKfkpR6L3NzZU3K3P";
 pub const CONFIG_SEED: &[u8] = b"config";
@@ -123,6 +160,11 @@ pub enum FacetErrorCode {
     InvalidFeeBps = 6002,
     InvalidTimeoutBounds = 6003,
     InvalidOpenSlotWindow = 6004,
+    InvalidInstructionsSysvar = 6005,
+    MissingEd25519Instruction = 6006,
+    InvalidEd25519Format = 6007,
+    InvalidEd25519Signer = 6008,
+    InvalidEd25519Message = 6009,
 }
 
 pub fn assert_custom_error(res: TransactionResult, expected_code: u32) {

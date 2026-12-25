@@ -9,7 +9,7 @@ path = "src/lib.rs"
 
 [dependencies]
 borsh = "1.5"
-litesvm = "0.18.5"
+litesvm = { version = "0.18.5", features = ["precompiles"] }
 sha2 = "0.10"
 solana-account = "4.3.0"
 solana-address = "2.10.0"

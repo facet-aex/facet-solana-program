@@ -1,12 +1,14 @@
 use anchor_lang::prelude::*;
 
 pub mod constants;
+pub mod ed25519;
 pub mod errors;
 pub mod events;
 pub mod instructions;
 pub mod state;
 
 pub use constants::*;
+pub use ed25519::*;
 pub use errors::*;
 pub use events::*;
 pub use instructions::*;
