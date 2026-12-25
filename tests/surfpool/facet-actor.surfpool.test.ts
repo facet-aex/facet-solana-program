@@ -525,10 +525,14 @@ describe("FACET Solana Actor Program — Surfpool E2E", () => {
     expect(await getTokenBalance(client, treasuryUsdcAta)).toBe(15_000n);
     expect(await getTokenBalance(client, buyerUsdcAta)).toBe(700_000n);
 
-    // emit_cpi! RunReceiptLogged decoded from inner instructions (strict programId match)
+    // emit_cpi! RunReceiptLogged decoded from inner instructions (strict fail-closed programId match)
     const settleAccountKeys: string[] = settleTx.transaction.message.accountKeys.map((k: any) =>
       typeof k === "string" ? k : k.pubkey
     );
+    expect(decodeRunReceiptLoggedFromTx(settleTx.meta, FACET_ACTOR_PROGRAM_ADDRESS)).toBeNull();
+    expect(
+      decodeRunReceiptLoggedFromTx(settleTx.meta, SYSTEM_PROGRAM_ADDRESS, settleAccountKeys)
+    ).toBeNull();
     const receipt = decodeRunReceiptLoggedFromTx(
       settleTx.meta,
       FACET_ACTOR_PROGRAM_ADDRESS,

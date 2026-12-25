@@ -334,7 +334,7 @@ export function decodeRunReceiptLoggedFromTx(
         const ixProgramId =
           ix.programId ??
           (typeof ix.programIdIndex === "number" ? fullAccountKeys[ix.programIdIndex] : undefined);
-        if (ixProgramId && ixProgramId !== programId) {
+        if (ixProgramId !== programId) {
           continue;
         }
       }
